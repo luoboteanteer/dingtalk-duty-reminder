@@ -1,0 +1,53 @@
+name: Daily Duty Reminder
+
+on:
+  schedule:
+    # UTC 时间每天 01:00 触发（对应北京时间 09:00）
+    - cron: '0 1 * * *'
+  # 支持手动触发测试
+  workflow_dispatch:
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send Duty Message to DingTalk
+        env:
+          DINGTALK_TOKEN: ${{ secrets.DINGTALK_TOKEN }}
+          DINGTALK_SECRET: ${{ secrets.DINGTALK_SECRET }}
+        run: |
+          import os, time, hmac, hashlib, base64, urllib.parse, json, requests
+          from datetime import date, timedelta
+
+          # 配置值班人员（5人循环）
+          members = ["张三", "李四", "王五", "赵六", "钱七"]
+          
+          # 基准日期（可任意设定，只要固定即可）
+          base_date = date(2020, 1, 1)
+          today = date.today()
+          
+          # 计算今天是第几天（从基准日起）
+          days_diff = (today - base_date).days
+          current_member = members[days_diff % len(members)]
+          
+          # 构造消息内容
+          message = f"【今日排班提醒】{today}\n值班人员：{current_member}"
+          
+          # 钉钉加签逻辑
+          timestamp = str(round(time.time() * 1000))
+          secret = os.environ['DINGTALK_SECRET']
+          secret_enc = secret.encode('utf-8')
+          string_to_sign = '{}\n{}'.format(timestamp, secret)
+          string_to_sign_enc = string_to_sign.encode('utf-8')
+          hmac_code = hmac.new(secret_enc, string_to_sign_enc, hashlib.sha256).digest()
+          sign = urllib.parse.quote_plus(base64.b64encode(hmac_code))
+
+          # 发送请求
+          webhook_url = f"https://oapi.dingtalk.com/robot/send?access_token={os.environ['DINGTALK_TOKEN']}&timestamp={timestamp}&sign={sign}"
+          payload = {
+              "msgtype": "text",
+              "text": {"content": message}
+          }
+          response = requests.post(webhook_url, json=payload)
+          print("DingTalk response:", response.text)
+        shell: python
